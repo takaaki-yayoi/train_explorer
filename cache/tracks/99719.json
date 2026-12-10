@@ -1,0 +1,1 @@
+{"line_cd":99719,"name":"循環線","track":[[34.377299,132.458252],[34.376494,132.458832],[34.375401,132.459612]],"km":0.2,"via":"relation:広島電鉄循環線内回り","validation":{"ok":false,"km":0.2,"maxStationDist":2350,"monotonic":true,"issues":["線形から遠い駅がある (最大 2349m)"]},"fetched_at":"2026-12-10"}
