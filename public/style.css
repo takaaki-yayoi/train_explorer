@@ -75,6 +75,13 @@ header button.icon { color: #fff; }
 .card.active { outline: 2px solid var(--accent); }
 
 #fin { text-align: center; font-size: 12px; color: #999; padding: 6px 0 16px; display: none; }
+/* 前後の便。左右に1列で並べ、長い路線名は省略する (日記欄の高さを削りすぎないように) */
+.trip-nav { display: flex; gap: 16px; padding: 8px 20px 6px; font-size: 11.5px; line-height: 1.5; border-top: 1px solid #e5e0d8; }
+.trip-nav a { flex: 0 1 50%; min-width: 0; color: var(--muted); text-decoration: none; }
+.trip-nav a:hover { color: var(--ink); }
+.trip-nav .tn-next { margin-left: auto; text-align: right; }
+.trip-nav span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.trip-nav .tn-line { font-weight: bold; }
 .panel-links {
   display: flex; flex-wrap: wrap; gap: 4px 16px;
   padding: 4px 20px 0; font-size: 11.5px;
@@ -367,6 +374,7 @@ a.cta:hover { background: #d9536b; }
   #app { flex-direction: column; }
   /* スマホでは日記の表示領域が最優先。42vh だとカード1.6枚ぶんしか残らなかった */
   #map { flex: 0 0 36vh; flex-basis: 36dvh; }
+  .trip-nav { padding: 5px 16px 2px; line-height: 1.4; }
   footer#credit { padding: 6px 16px 8px; font-size: 9.5px; line-height: 1.45; }
   #panel { width: 100%; max-width: none; flex: 1; border-left: none; border-top: 1px solid #ddd; }
   header { padding-top: max(14px, env(safe-area-inset-top)); }

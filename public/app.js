@@ -385,6 +385,29 @@
       text: `${trip.persona.emoji} 分身${trip.persona.name}の旅日記 — ${trip.line.name}`,
     };
     render();
+    renderTripNav();
+  }
+
+  // 前後の便へのリンク。連載の便だけに出す (路線指定の便は index.json に載っていない)。
+  // index.json が取れなくても便の表示には影響させない。
+  async function renderTripNav() {
+    const nav = $("tripNav"), t = trip;
+    nav.classList.add("hidden");
+    nav.innerHTML = "";
+    if (t.meta && t.meta.on_demand) return;
+    let idx;
+    try { idx = await fetchJson("/trips/index.json"); } catch { return; }
+    if (trip !== t || !Array.isArray(idx)) return; // 待っている間に別の便へ切り替わった
+    const i = idx.findIndex((e) => e.date === t.date);
+    if (i < 0) return;
+    const link = (e, cls, label) =>
+      `<a class="${cls}" href="/trips/${e.date}"><span class="tn-label">${label(e.date)}</span>` +
+      `<span class="tn-line">${e.persona ? e.persona.emoji + " " : ""}${esc(e.line)}</span></a>`;
+    const prev = idx[i + 1], next = idx[i - 1]; // index.json は新しい順
+    nav.innerHTML =
+      (prev ? link(prev, "tn-prev", (d) => `← 前の便 ${d}`) : "") +
+      (next ? link(next, "tn-next", (d) => `次の便 ${d} →`) : "");
+    nav.classList.toggle("hidden", !prev && !next);
   }
 
   function render() {
