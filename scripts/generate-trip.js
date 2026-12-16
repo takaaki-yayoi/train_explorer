@@ -3,6 +3,7 @@
 // 使い方 (CLI):
 //   node scripts/generate-trip.js --line 32005 --date 2026-07-13 --persona kuro
 //   node scripts/generate-trip.js --line 11513 --loop           (環状線指定)
+//   node scripts/generate-trip.js --line 11204 --part 1         (長い路線の1区間目だけ)
 //   node scripts/generate-trip.js --line 32005 --dry            (LLM前まで/保存しない)
 //
 // LLM の API キーが必要 (--dry のときは不要)。既定は OPENAI_API_KEY。
@@ -13,6 +14,7 @@ import { getLine } from "../lib/stations.js";
 import { getOrBuildTrack } from "../lib/track.js";
 import { collectSpots } from "../lib/spots.js";
 import { generateDiary } from "../lib/diary.js";
+import { slicePart, lineLabel } from "../lib/parts.js";
 import { fetchWeather, WEATHER_VIA } from "../lib/weather.js";
 import { pickPersonaForDate, getPersona } from "../lib/personas.js";
 import { saveTrip, saveLineTrip } from "../lib/trips-store.js";
@@ -41,6 +43,7 @@ export const INCOMPLETE_DIARY = "INCOMPLETE_DIARY";
  * @param {string} [p.date]        既定は今日
  * @param {string} [p.personaId]   未指定なら日付でローテーション
  * @param {boolean} [p.loop]       未指定なら駅配置から自動判定
+ * @param {number|null} [p.part]   長い路線の何区間目を旅するか (1 起点)。未指定なら全線
  * @param {boolean} [p.dry]        LLM 生成をスキップ (素材だけ返す)
  * @param {string|null} [p.weather]  未指定なら当日の予報を取る (取れなければ天気なし)
  * @param {'daily'|'line'|null} [p.store]  保存先。'daily'=連載, 'line'=路線指定, null=保存しない
@@ -52,6 +55,7 @@ export async function generateTrip({
   date = new Date().toISOString().slice(0, 10),
   personaId,
   loop,
+  part: partIndex,
   dry = false,
   weather,
   store = "daily",
@@ -66,11 +70,20 @@ export async function generateTrip({
   const persona = personaId ? getPersona(personaId) : pickPersonaForDate(date);
 
   onProgress("track", `線形を取得中… (${line.line.name})`);
-  const track = await io.getOrBuildTrack(line.line, line.stations, { loop });
+  let track = await io.getOrBuildTrack(line.line, line.stations, { loop });
+  // 区間の便は、全線の線形 (路線単位のキャッシュ) から切り出す。以降は駅も距離も区間のもの
+  let part = null;
+  if (partIndex) {
+    const cut = slicePart(line.stations, track.track, partIndex);
+    part = cut.part;
+    line.stations = cut.stations;
+    track = { ...track, track: cut.track, km: cut.km };
+  }
+  const label = lineLabel(line.line.name, part);
   line.line.km = track.km;
   onProgress(
     "track_done",
-    `${track.track.length}頂点 / ${track.km}km / 検証 ${track.validation.ok ? "OK" : "要確認"}`
+    `${part ? `${label} ${line.stations[0].name} → ${line.stations[line.stations.length - 1].name} / ` : ""}${track.track.length}頂点 / ${track.km}km / 検証 ${track.validation.ok ? "OK" : "要確認"}`
   );
 
   onProgress("spots", "沿線を調べています… (Wikipedia)");
@@ -85,11 +98,11 @@ export async function generateTrip({
     onProgress("weather", weather ? `天気の予報: ${weather} (Open-Meteo)` : "天気の予報は取れませんでした (天気なしで続けます)");
   }
 
-  const ctx = { line: line.line, persona, stations: line.stations, spots, date, weather };
+  const ctx = { line: line.line, persona, stations: line.stations, spots, date, weather, part };
 
   if (dry) {
     onProgress("dry", "LLM生成をスキップ");
-    return { line: line.line, persona, stations: line.stations, spots, dry: true };
+    return { line: line.line, persona, stations: line.stations, spots, weather, part, dry: true };
   }
 
   onProgress("diary", `${persona.name} ${persona.emoji} が日記を書いています…`);
@@ -99,7 +112,7 @@ export async function generateTrip({
     const reached = lastSt >= 0 ? line.stations[lastSt].name : "なし";
     const e = new Error(
       `日記が終点 ${line.stations[line.stations.length - 1].name} まで完走しませんでした ` +
-        `(${line.line.name} / ${gen.attempts}回試行 / ${gen.diary.length}エントリ / 到達 ${reached})`
+        `(${label} / ${gen.attempts}回試行 / ${gen.diary.length}エントリ / 到達 ${reached})`
     );
     e.code = INCOMPLETE_DIARY;
     throw e;
@@ -114,6 +127,7 @@ export async function generateTrip({
       company: line.line.company,
       km: track.km,
     },
+    ...(part ? { part } : {}),
     persona: { name: persona.name, emoji: persona.emoji, traits: persona.traits },
     weather,
     stations: line.stations.map((s) => ({ name: s.name, lat: s.lat, lon: s.lon })),
@@ -153,7 +167,7 @@ if (isMain()) {
 
   const lineCd = Number(arg("line"));
   if (!lineCd) {
-    console.error("使い方: node scripts/generate-trip.js --line <line_cd> [--date YYYY-MM-DD] [--persona id] [--weather 天気] [--loop] [--dry]");
+    console.error("使い方: node scripts/generate-trip.js --line <line_cd> [--date YYYY-MM-DD] [--part 区間] [--persona id] [--weather 天気] [--loop] [--dry]");
     process.exit(1);
   }
   const result = await generateTrip({
@@ -161,6 +175,7 @@ if (isMain()) {
     date: arg("date") || undefined,
     personaId: arg("persona"),
     loop: has("loop") ? true : undefined,
+    part: Number(arg("part")) || undefined,
     dry: has("dry"),
     weather: arg("weather") || undefined,
     onProgress: (stage, msg) => console.error(`[${stage}] ${msg}`),
@@ -168,6 +183,6 @@ if (isMain()) {
   if (result?.dry) {
     console.log(JSON.stringify({ line: result.line, persona: result.persona, spots: result.spots }, null, 2));
   } else {
-    console.error(`\n完成: /trips/${result.trip.date}  (${result.trip.line.name} / ${result.trip.persona.name})`);
+    console.error(`\n完成: /trips/${result.trip.date}  (${lineLabel(result.trip.line.name, result.trip.part)} / ${result.trip.persona.name})`);
   }
 }

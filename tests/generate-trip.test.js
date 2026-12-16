@@ -92,3 +92,26 @@ test("差し替えた記事名があれば meta.dead_links に残る", async () 
   await result;
   assert.deepEqual(saved.daily[0].meta.dead_links, ["無い記事"]);
 });
+
+test("区間: 駅・線形・km・天気・素材が区間のものになり、part が付く", async () => {
+  const all = getLine(11204).stations; // JR五能線 (43駅)
+  const { deps, saved } = fakes({ ...complete, diary: [entry(0)] });
+  const asked = [];
+  deps.fetchWeather = async (stations) => (asked.push(stations.length), "雪");
+  const collect = deps.collectSpots;
+  deps.collectSpots = async (line, stations) => (asked.push(stations.length), collect(line, stations));
+  await generateTrip({ lineCd: 11204, date: "2026-12-18", part: 2, deps });
+  const t = saved.daily[0];
+  assert.deepEqual(t.part, { index: 2, total: 2 });
+  assert.equal(t.stations.length, 22);
+  assert.equal(t.stations[0].name, all[21].name);
+  assert.equal(t.stations.at(-1).name, all.at(-1).name);
+  assert.deepEqual(asked, [22, 22]);
+  assert.ok(t.line.km > 0 && t.track.length === 22);
+});
+
+test("区間の指定が無ければ part は付かず、全線を旅する", async () => {
+  const { saved, result } = run(complete, { store: "daily" });
+  await result;
+  assert.ok(!("part" in saved.daily[0]));
+});

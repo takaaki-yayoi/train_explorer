@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { rmSync, mkdirSync, cpSync, existsSync, writeFileSync, readFileSync } from "node:fs";
 import { buildOverview, allTrips } from "../lib/trips-store.js";
+import { lineLabel } from "../lib/parts.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..");
@@ -81,6 +82,11 @@ function metaBlock({ title, desc, url, image, type = "article", jsonLd }) {
   return L.join("\n");
 }
 
+// 表示する路線名。長い路線を分けた便には区間 (1/2) が付く
+const lineOf = (trip) => lineLabel(trip.line.name, trip.part);
+// 便の締めの一文。続きの区間がある便では「また次の路線へ」と書かない
+const hasNextPart = (trip) => Boolean(trip.part && trip.part.index < trip.part.total);
+
 // 便ページのタイトル・説明。HTML と feed.xml で同じものを使う。
 function tripMeta(t) {
   const trip = t.trip;
@@ -92,9 +98,9 @@ function tripMeta(t) {
   return {
     trip,
     url: SITE + t.url,
-    title: `${p.emoji ? p.emoji + " " : ""}分身${p.name || ""}の旅日記 — ${trip.line.name}`,
+    title: `${p.emoji ? p.emoji + " " : ""}分身${p.name || ""}の旅日記 — ${lineOf(trip)}`,
     desc:
-      `${trip.line.name}${alias ? ` (${alias})` : ""}を分身が旅した記録。` +
+      `${lineOf(trip)}${alias ? ` (${alias})` : ""}を分身が旅した記録。` +
       `${trip.line.company || ""} ${first}→${last}・約${trip.line.km ?? "?"}km・${fmtDate(trip.date)}。` +
       `沿線の名物や車窓を一人称の日記に。`,
   };
@@ -168,7 +174,7 @@ function homeJsonLd({ title, desc, url, trips }) {
         publisher: PUBLISHER,
         blogPost: trips.slice(0, 20).map((t) => ({
           "@type": "BlogPosting",
-          headline: `分身の旅日記 — ${t.trip.line.name}`,
+          headline: `分身の旅日記 — ${lineOf(t.trip)}`,
           url: SITE + t.url,
           datePublished: `${t.trip.date}T07:00:00+09:00`,
         })),
@@ -188,7 +194,7 @@ function articleBlock({ trip, title, url }, others) {
   const L = [
     `<h1>${esc(title)}</h1>`,
     // 全角の路線名は半角表記も併記する ("広電３号線 (広電3号線 / 広島電鉄)")
-    `<p class="seo-sub">${esc(trip.line.name)}` +
+    `<p class="seo-sub">${esc(lineOf(trip))}` +
       ` (${[nameAlias(trip.line.name), trip.line.company].filter(Boolean).map(esc).join(" / ")})` +
       ` ${esc(first)} → ${esc(last)}` +
       ` 約${esc(trip.line.km ?? "?")}km ／ ${esc(fmtDate(trip.date))}` +
@@ -205,7 +211,11 @@ function articleBlock({ trip, title, url }, others) {
       `</section>`
     );
   }
-  L.push(`<p>— この便はここまで。${esc(p.name || "分身")}はまた次の路線へ —</p>`);
+  L.push(
+    hasNextPart(trip)
+      ? `<p>— この便はここまで。旅の続きは次の便で —</p>`
+      : `<p>— この便はここまで。${esc(p.name || "分身")}はまた次の路線へ —</p>`
+  );
 
   // 内部リンク (クローラの巡回経路)。自分自身は除いて新しい順に数件。
   const nav = others.filter((o) => o.url !== url).slice(0, 8);
@@ -213,7 +223,7 @@ function articleBlock({ trip, title, url }, others) {
     `<nav class="seo-nav"><h2>ほかの旅</h2><ul>` +
       `<li><a href="/">全国マップ (トップ)</a></li>` +
       nav
-        .map((o) => `<li><a href="${esc(o.url)}">${esc(o.trip.date)} ${esc(o.trip.line.name)}</a></li>`)
+        .map((o) => `<li><a href="${esc(o.url)}">${esc(o.trip.date)} ${esc(lineOf(o.trip))}</a></li>`)
         .join("") +
       `</ul></nav>`
   );
@@ -235,7 +245,7 @@ function homeArticleBlock(trips) {
           const alias = nameAlias(trip.line.name);
           return (
             `<li><a href="${esc(t.url)}">${esc(fmtDate(trip.date))} ` +
-            `${esc(trip.line.name)}${alias ? ` (${esc(alias)})` : ""}` +
+            `${esc(lineOf(trip))}${alias ? ` (${esc(alias)})` : ""}` +
             ` (${esc(trip.line.company || "")}) 約${esc(trip.line.km ?? "?")}km</a></li>`
           );
         })

@@ -25,6 +25,9 @@
     return 2 * R * Math.asin(Math.sqrt(h));
   }
 
+  // 表示する路線名。長い路線を分けた便には区間 (1/2) が付く (lib/parts.js の lineLabel と同じ)
+  const lineLabel = (name, part) => (part ? `${name} (${part.index}/${part.total})` : name);
+
   let map, line, track, cum, TOTAL, stMarkers = [], avatar, sPos = [], trip;
   let baseLayers = {};
   let linesCache = null, genES = null, genSettled = false, shareCtx = null;
@@ -76,7 +79,7 @@
       const pl = L.polyline(t.track, { color: "#6d28d9", weight: 3.5, opacity: 0.32 }).addTo(hmap);
       const trail = L.polyline([], { color: "#6d28d9", weight: 3.5, opacity: 1 }).addTo(hmap);
       const emoji = t.persona ? t.persona.emoji : "🚃";
-      pl.bindTooltip(`<span class="home-line-tip">${emoji} <b>${t.line.name}</b><br>${t.date}</span>`, { sticky: true });
+      pl.bindTooltip(`<span class="home-line-tip">${emoji} <b>${lineLabel(t.line.name, t.part)}</b><br>${t.date}</span>`, { sticky: true });
       pl.on("click", () => { location.href = t.url; });
       layers.push(pl);
       live.push({ t, trail, emoji });
@@ -134,7 +137,7 @@
         li.innerHTML =
           `<a href="${t.url}"><span class="h-date">${t.date}</span>` +
           `<span class="h-emoji">${t.persona ? t.persona.emoji : "🚃"}</span>` +
-          `<span><span class="h-line">${t.line.name}</span> <span class="h-co">${t.line.company}</span></span></a>`;
+          `<span><span class="h-line">${lineLabel(t.line.name, t.part)}</span> <span class="h-co">${t.line.company}</span></span></a>`;
         frag.appendChild(li);
       }
       ul.appendChild(frag);
@@ -224,7 +227,7 @@
       const who = m.t.persona ? `${m.t.persona.name} — ` : "";
       m.marker = L.marker(m.t.track[0], {
         icon: L.divIcon({
-          html: `<div title="${esc(who + m.t.line.name)}">${m.emoji}</div>`,
+          html: `<div title="${esc(who + lineLabel(m.t.line.name, m.t.part))}">${m.emoji}</div>`,
           className: "home-avatar", iconSize: [26, 26], iconAnchor: [13, 13],
         }),
         zIndexOffset: 1000, keyboard: false,
@@ -382,7 +385,7 @@
     if (location.pathname !== want) history.replaceState(null, "", want);
     shareCtx = {
       url: location.origin + want,
-      text: `${trip.persona.emoji} 分身${trip.persona.name}の旅日記 — ${trip.line.name}`,
+      text: `${trip.persona.emoji} 分身${trip.persona.name}の旅日記 — ${lineLabel(trip.line.name, trip.part)}`,
     };
     render();
     renderTripNav();
@@ -402,7 +405,7 @@
     if (i < 0) return;
     const link = (e, cls, label) =>
       `<a class="${cls}" href="/trips/${e.date}"><span class="tn-label">${label(e.date)}</span>` +
-      `<span class="tn-line">${e.persona ? e.persona.emoji + " " : ""}${esc(e.line)}</span></a>`;
+      `<span class="tn-line">${e.persona ? e.persona.emoji + " " : ""}${esc(lineLabel(e.line, e.part))}</span></a>`;
     const prev = idx[i + 1], next = idx[i - 1]; // index.json は新しい順
     nav.innerHTML =
       (prev ? link(prev, "tn-prev", (d) => `← 前の便 ${d}`) : "") +
@@ -519,13 +522,13 @@
   // ---- ヘッダ ----
   function setupHeader() {
     const p = trip.persona;
-    document.title = `${p.emoji} ${p.name}の旅日記 — ${trip.line.name}`;
+    document.title = `${p.emoji} ${p.name}の旅日記 — ${lineLabel(trip.line.name, trip.part)}`;
     $("title").textContent = `${p.emoji} 分身${p.name}の旅日記`;
     const first = trip.stations[0].name;
     const last = trip.stations[trip.stations.length - 1].name;
     const d = fmtDate(trip.date);
     $("sub").innerHTML =
-      `${trip.line.name} (${trip.line.company}) ${first} → ${last} 約${trip.line.km ?? "?"}km<br>` +
+      `${lineLabel(trip.line.name, trip.part)} (${trip.line.company}) ${first} → ${last} 約${trip.line.km ?? "?"}km<br>` +
       `${d}${trip.weather ? " " + trip.weather : ""} / ${p.traits}`;
     // 天気のクレジットは予報を使った便にだけ出す (以前の便の「晴れ」は予報ではない)
     const byOpenMeteo = trip.weather && trip.meta && trip.meta.weather_via === "open-meteo";
@@ -534,7 +537,9 @@
         ? ' / 天気予報: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>' +
           ' (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>)'
         : "");
-    $("fin").textContent = `— この便はここまで。${p.name}はまた次の路線へ —`;
+    $("fin").textContent = trip.part && trip.part.index < trip.part.total
+      ? "— この便はここまで。旅の続きは次の便で —"
+      : `— この便はここまで。${p.name}はまた次の路線へ —`;
   }
 
   function fmtDate(s) {

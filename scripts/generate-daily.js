@@ -11,7 +11,8 @@ import { listLines, getLine } from "../lib/stations.js";
 import { getOrBuildTrack } from "../lib/track.js";
 import { pickPersonaForDate } from "../lib/personas.js";
 import { generateTrip, INCOMPLETE_DIARY } from "./generate-trip.js";
-import { loadTrip, allTrips } from "../lib/trips-store.js";
+import { splitStations, decideRoute, lineLabel } from "../lib/parts.js";
+import { loadTrip, allTrips, latestDate } from "../lib/trips-store.js";
 
 function arg(name, def = null) {
   const i = process.argv.indexOf(`--${name}`);
@@ -26,7 +27,7 @@ function tomorrow() {
 }
 
 const date = arg("date") || tomorrow();
-let explicitLine = arg("line") ? Number(arg("line")) : null;
+const explicitLine = arg("line") ? Number(arg("line")) : null;
 
 // 既に生成済みなら何もしない (冪等)。--force で上書き再生成。
 const force = process.argv.includes("--force");
@@ -35,12 +36,9 @@ if (!force && existing) {
   console.error(`${date} の便は既に存在します。スキップ (上書きするなら --force)。`);
   process.exit(0);
 }
-// 作り直しでは路線を変えない。選定からやり直すと、元の路線が「訪問済み」として外れ、
-// 同じ日付の便が別の路線に化ける (2026-09-21 は JR八戸線 → 釜石線になった)。
-// 路線ごと変えたいときは --line で明示する。
-if (force && existing && !explicitLine && existing.line && existing.line.line_cd) {
-  explicitLine = Number(existing.line.line_cd);
-}
+// 作り直しは路線と区間を据え置き、最新の便が途中の区間 (1/2 など) なら続きを旅する。
+const latest = latestDate();
+const route = decideRoute({ explicitLine, force, existing, latest: latest ? loadTrip(latest) : null, date });
 
 // 日付から候補列のどこを見に行くかを決める。
 // 素の日付 (20260819) をそのまま剰余すると、1日進む = インデックスが1つ進む になる。
@@ -67,12 +65,13 @@ function visitedLines() {
   return set;
 }
 
-// 路線選定: 旅として成立しやすい規模 (5〜30駅程度) の中から、日付シードで決定的に選ぶ。
+// 路線選定: 旅として成立しやすい規模 (5駅以上) の中から、日付シードで決定的に選ぶ。
+// 30駅を超える路線は区間に分けて連日の連載にする (lib/parts.js)。
 // 未踏の路線を優先する (撹拌だけだと1年で134回も既訪問路線に当たる)。
 // 線形が取れない路線に当たることがあるので、候補は順番付きで返し、順に試す。
 function pickLineCandidates(limit = 6) {
-  if (explicitLine) return [explicitLine];
-  const candidates = listLines().filter((l) => l.stationCount >= 5 && l.stationCount <= 30);
+  if (route.lineCd) return [route.lineCd];
+  const candidates = listLines().filter((l) => l.stationCount >= 5);
   const pool = candidates.length ? candidates : listLines();
   const visited = visitedLines();
   const start = hashDate(date) % pool.length;
@@ -119,7 +118,8 @@ async function pickTravelableLine() {
       console.error(
         `線形が怪しいので見送り: ${line.line.name} (駅最大距離 ${v.maxStationDist}m${v.monotonic ? "" : " / 弧長逆行"})`
       );
-      fallback = fallback || { lineCd, line, loop };
+      // 区間に分ける路線は、線形が駅順に並んでいないと切り出せないので代役にしない
+      if (splitStations(line.stations.length).length === 1) fallback = fallback || { lineCd, line, loop };
     } catch (e) {
       console.error(`線形を取得できず見送り: ${line.line.name} (${e.message})`);
     }
@@ -133,12 +133,16 @@ async function pickTravelableLine() {
 
 const { lineCd, line, loop } = await pickTravelableLine();
 
+const total = splitStations(line.stations.length).length;
+const partIndex = route.fixed ? route.part : total > 1 ? 1 : null;
+const label = lineLabel(line.line.name, partIndex ? { index: partIndex, total } : null);
+
 const persona = pickPersonaForDate(date);
 console.error(`=== 夜間バッチ: ${date} の便 ===`);
-console.error(`路線: ${line.line.name} (${line.line.company}) / 分身: ${persona.name} ${persona.emoji}${loop ? " / 環状線" : ""}`);
+console.error(`路線: ${label} (${line.line.company}) / 分身: ${persona.name} ${persona.emoji}${loop ? " / 環状線" : ""}`);
 
 try {
-  await generateTrip({ lineCd, date, loop });
+  await generateTrip({ lineCd, date, loop, part: partIndex });
   console.error(`\n翌朝の便を用意しました: /trips/${date}`);
 } catch (e) {
   console.error(`生成に失敗: ${e.message}`);

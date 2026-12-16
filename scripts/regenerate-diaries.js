@@ -74,7 +74,7 @@ for (const target of targets) {
   try {
     console.error(`* ${tag} / ${persona.name} ${persona.emoji}: 沿線を調べています…`);
     const spots = await collectSpots(trip.line, trip.stations);
-    const ctx = { line: trip.line, persona, stations: trip.stations, spots, date: trip.date, weather: trip.weather };
+    const ctx = { line: trip.line, persona, stations: trip.stations, spots, date: trip.date, weather: trip.weather, part: trip.part };
     const gen = await generateDiary(ctx);
     if (gen.incomplete) {
       // 終点まで書けなかった日記で、完走している元の日記を潰さない
