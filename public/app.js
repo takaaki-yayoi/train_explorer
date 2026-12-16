@@ -504,7 +504,13 @@
     $("sub").innerHTML =
       `${trip.line.name} (${trip.line.company}) ${first} → ${last} 約${trip.line.km ?? "?"}km<br>` +
       `${d}${trip.weather ? " " + trip.weather : ""} / ${p.traits}`;
-    $("credit").textContent = "駅位置: 駅データ.jp / 線形: © OpenStreetMap contributors (ODbL) / 航空写真: 地理院タイル";
+    // 天気のクレジットは予報を使った便にだけ出す (以前の便の「晴れ」は予報ではない)
+    const byOpenMeteo = trip.weather && trip.meta && trip.meta.weather_via === "open-meteo";
+    $("credit").innerHTML = "駅位置: 駅データ.jp / 線形: © OpenStreetMap contributors (ODbL) / 航空写真: 地理院タイル" +
+      (byOpenMeteo
+        ? ' / 天気予報: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>' +
+          ' (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>)'
+        : "");
     $("fin").textContent = `— この便はここまで。${p.name}はまた次の路線へ —`;
   }
 

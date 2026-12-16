@@ -82,6 +82,7 @@ header button.icon { color: #fff; }
 .panel-links a { color: var(--muted); text-decoration: none; border-bottom: 1px solid #d5cec2; padding-bottom: 1px; }
 .panel-links a:hover { color: var(--ink); border-bottom-color: var(--ink); }
 footer#credit { font-size: 10px; color: #a49; opacity: .55; color: #9a948b; padding: 8px 20px 12px; line-height: 1.5; }
+footer#credit a { color: inherit; }
 
 /* 分身マーカー */
 .avatar-icon div { font-size: 26px; filter: drop-shadow(0 2px 3px rgba(0,0,0,.4)); }

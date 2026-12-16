@@ -64,6 +64,29 @@ test("完走: 保存され、incomplete と空の dead_links は付かない", a
   assert.ok(!("dead_links" in meta));
 });
 
+test("天気: 指定が無ければ予報を取り、出どころを meta に残す", async () => {
+  const { deps, saved } = fakes(complete);
+  deps.fetchWeather = async (stations, date) => (assert.equal(stations.length, N), assert.equal(date, "2026-12-17"), "雪");
+  await generateTrip({ lineCd: LINE, date: "2026-12-17", deps });
+  assert.equal(saved.daily[0].weather, "雪");
+  assert.equal(saved.daily[0].meta.weather_via, "open-meteo");
+});
+
+test("天気: 取れなければ null のまま (晴れにしない)", async () => {
+  const { deps, saved } = fakes(complete);
+  deps.fetchWeather = async () => null;
+  await generateTrip({ lineCd: LINE, date: "2026-12-17", deps });
+  assert.equal(saved.daily[0].weather, null);
+  assert.ok(!("weather_via" in saved.daily[0].meta));
+});
+
+test("天気: 指定があれば予報を取りに行かない", async () => {
+  const { deps, saved } = fakes(complete);
+  deps.fetchWeather = async () => assert.fail("呼ばれないはず");
+  await generateTrip({ lineCd: LINE, date: "2026-12-17", weather: "雨", deps });
+  assert.equal(saved.daily[0].weather, "雨");
+});
+
 test("差し替えた記事名があれば meta.dead_links に残る", async () => {
   const { saved, result } = run({ ...complete, deadLinks: ["無い記事"] }, { store: "daily" });
   await result;

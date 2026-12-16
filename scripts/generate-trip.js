@@ -13,6 +13,7 @@ import { getLine } from "../lib/stations.js";
 import { getOrBuildTrack } from "../lib/track.js";
 import { collectSpots } from "../lib/spots.js";
 import { generateDiary } from "../lib/diary.js";
+import { fetchWeather, WEATHER_VIA } from "../lib/weather.js";
 import { pickPersonaForDate, getPersona } from "../lib/personas.js";
 import { saveTrip, saveLineTrip } from "../lib/trips-store.js";
 
@@ -26,7 +27,7 @@ export function detectLoop(stations) {
 }
 
 // 通信・LLM・保存の実体。テストでは generateTrip の deps で差し替える。
-const DEFAULT_DEPS = { getOrBuildTrack, collectSpots, generateDiary, saveTrip, saveLineTrip };
+const DEFAULT_DEPS = { getOrBuildTrack, collectSpots, fetchWeather, generateDiary, saveTrip, saveLineTrip };
 
 /** 日記が終点まで書けなかったときのエラーの目印 (e.code) */
 export const INCOMPLETE_DIARY = "INCOMPLETE_DIARY";
@@ -41,7 +42,7 @@ export const INCOMPLETE_DIARY = "INCOMPLETE_DIARY";
  * @param {string} [p.personaId]   未指定なら日付でローテーション
  * @param {boolean} [p.loop]       未指定なら駅配置から自動判定
  * @param {boolean} [p.dry]        LLM 生成をスキップ (素材だけ返す)
- * @param {string} [p.weather]
+ * @param {string|null} [p.weather]  未指定なら当日の予報を取る (取れなければ天気なし)
  * @param {'daily'|'line'|null} [p.store]  保存先。'daily'=連載, 'line'=路線指定, null=保存しない
  * @param {(stage:string, msg:string)=>void} [p.onProgress]  進捗コールバック
  * @param {object} [p.deps]        通信・LLM・保存の差し替え (テスト用)
@@ -52,7 +53,7 @@ export async function generateTrip({
   personaId,
   loop,
   dry = false,
-  weather = "晴れ",
+  weather,
   store = "daily",
   onProgress = () => {},
   deps = {},
@@ -76,6 +77,13 @@ export async function generateTrip({
   const spots = await io.collectSpots(line.line, line.stations);
   const withInfo = spots.stationSpots.filter((s) => s.info).length;
   onProgress("spots_done", `路線記事 ${spots.lineInfo ? "あり" : "なし"} / 駅記事 ${withInfo}/${line.stations.length}`);
+
+  let weatherVia = null;
+  if (weather === undefined) {
+    weather = await io.fetchWeather(line.stations, date);
+    if (weather) weatherVia = WEATHER_VIA;
+    onProgress("weather", weather ? `天気の予報: ${weather} (Open-Meteo)` : "天気の予報は取れませんでした (天気なしで続けます)");
+  }
 
   const ctx = { line: line.line, persona, stations: line.stations, spots, date, weather };
 
@@ -116,6 +124,7 @@ export async function generateTrip({
       model: gen.model,
       track_via: track.via,
       on_demand: store === "line",
+      ...(weatherVia ? { weather_via: weatherVia } : {}),
       attempts: gen.attempts,
       ...(gen.deadLinks && gen.deadLinks.length ? { dead_links: gen.deadLinks } : {}),
       ...(gen.incomplete ? { incomplete: true } : {}),
@@ -144,7 +153,7 @@ if (isMain()) {
 
   const lineCd = Number(arg("line"));
   if (!lineCd) {
-    console.error("使い方: node scripts/generate-trip.js --line <line_cd> [--date YYYY-MM-DD] [--persona id] [--loop] [--dry]");
+    console.error("使い方: node scripts/generate-trip.js --line <line_cd> [--date YYYY-MM-DD] [--persona id] [--weather 天気] [--loop] [--dry]");
     process.exit(1);
   }
   const result = await generateTrip({
@@ -153,7 +162,7 @@ if (isMain()) {
     personaId: arg("persona"),
     loop: has("loop") ? true : undefined,
     dry: has("dry"),
-    weather: arg("weather", "晴れ"),
+    weather: arg("weather") || undefined,
     onProgress: (stage, msg) => console.error(`[${stage}] ${msg}`),
   });
   if (result?.dry) {
