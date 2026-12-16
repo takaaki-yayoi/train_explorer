@@ -83,7 +83,15 @@ for (const target of targets) {
       continue;
     }
     trip.diary = gen.diary;
-    trip.meta = { ...trip.meta, model: gen.model, regenerated_at: new Date().toISOString() };
+    // 前の日記についての記録 (未完走・差し替えた記事名) は引き継がない
+    const { incomplete, dead_links, ...meta } = trip.meta;
+    trip.meta = {
+      ...meta,
+      model: gen.model,
+      attempts: gen.attempts,
+      ...(gen.deadLinks && gen.deadLinks.length ? { dead_links: gen.deadLinks } : {}),
+      regenerated_at: new Date().toISOString(),
+    };
     target.save(trip);
     done++;
     console.error(`  ✓ ${gen.diary.length}エントリ / model ${gen.model}`);

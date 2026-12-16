@@ -10,7 +10,7 @@
 import { listLines, getLine } from "../lib/stations.js";
 import { getOrBuildTrack } from "../lib/track.js";
 import { pickPersonaForDate } from "../lib/personas.js";
-import { generateTrip } from "./generate-trip.js";
+import { generateTrip, INCOMPLETE_DIARY } from "./generate-trip.js";
 import { loadTrip, allTrips } from "../lib/trips-store.js";
 
 function arg(name, def = null) {
@@ -142,5 +142,6 @@ try {
   console.error(`\n翌朝の便を用意しました: /trips/${date}`);
 } catch (e) {
   console.error(`生成に失敗: ${e.message}`);
+  if (e.code === INCOMPLETE_DIARY) console.error("失敗の理由: 未完走。この便は保存していません (次の回が作り直します)。");
   process.exit(1);
 }

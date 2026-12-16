@@ -25,8 +25,16 @@ export function detectLoop(stations) {
   return Math.hypot(a.lat - b.lat, a.lon - b.lon) < 0.01;
 }
 
+// 通信・LLM・保存の実体。テストでは generateTrip の deps で差し替える。
+const DEFAULT_DEPS = { getOrBuildTrack, collectSpots, generateDiary, saveTrip, saveLineTrip };
+
+/** 日記が終点まで書けなかったときのエラーの目印 (e.code) */
+export const INCOMPLETE_DIARY = "INCOMPLETE_DIARY";
+
 /**
  * 1便を生成する。
+ * 日記が終点まで書けなかったとき、連載 (store="daily") では保存せずに例外を投げる。
+ * 当日分が無ければ後の回が作り直すため。路線指定 (store="line") は meta.incomplete を付けて保存する。
  * @param {object} p
  * @param {number} p.lineCd
  * @param {string} [p.date]        既定は今日
@@ -36,6 +44,7 @@ export function detectLoop(stations) {
  * @param {string} [p.weather]
  * @param {'daily'|'line'|null} [p.store]  保存先。'daily'=連載, 'line'=路線指定, null=保存しない
  * @param {(stage:string, msg:string)=>void} [p.onProgress]  進捗コールバック
+ * @param {object} [p.deps]        通信・LLM・保存の差し替え (テスト用)
  */
 export async function generateTrip({
   lineCd,
@@ -46,7 +55,9 @@ export async function generateTrip({
   weather = "晴れ",
   store = "daily",
   onProgress = () => {},
+  deps = {},
 }) {
+  const io = { ...DEFAULT_DEPS, ...deps };
   const line = getLine(lineCd);
   if (!line) throw new Error(`line_cd ${lineCd} が見つかりません`);
   if (loop === undefined) loop = detectLoop(line.stations);
@@ -54,7 +65,7 @@ export async function generateTrip({
   const persona = personaId ? getPersona(personaId) : pickPersonaForDate(date);
 
   onProgress("track", `線形を取得中… (${line.line.name})`);
-  const track = await getOrBuildTrack(line.line, line.stations, { loop });
+  const track = await io.getOrBuildTrack(line.line, line.stations, { loop });
   line.line.km = track.km;
   onProgress(
     "track_done",
@@ -62,7 +73,7 @@ export async function generateTrip({
   );
 
   onProgress("spots", "沿線を調べています… (Wikipedia)");
-  const spots = await collectSpots(line.line, line.stations);
+  const spots = await io.collectSpots(line.line, line.stations);
   const withInfo = spots.stationSpots.filter((s) => s.info).length;
   onProgress("spots_done", `路線記事 ${spots.lineInfo ? "あり" : "なし"} / 駅記事 ${withInfo}/${line.stations.length}`);
 
@@ -74,7 +85,17 @@ export async function generateTrip({
   }
 
   onProgress("diary", `${persona.name} ${persona.emoji} が日記を書いています…`);
-  const gen = await generateDiary(ctx);
+  const gen = await io.generateDiary(ctx);
+  if (gen.incomplete && store === "daily") {
+    const lastSt = Math.max(-1, ...gen.diary.map((e) => e.st));
+    const reached = lastSt >= 0 ? line.stations[lastSt].name : "なし";
+    const e = new Error(
+      `日記が終点 ${line.stations[line.stations.length - 1].name} まで完走しませんでした ` +
+        `(${line.line.name} / ${gen.attempts}回試行 / ${gen.diary.length}エントリ / 到達 ${reached})`
+    );
+    e.code = INCOMPLETE_DIARY;
+    throw e;
+  }
   onProgress("diary_done", `${gen.diary.length}エントリ / model ${gen.model}`);
 
   const trip = {
@@ -95,12 +116,15 @@ export async function generateTrip({
       model: gen.model,
       track_via: track.via,
       on_demand: store === "line",
+      attempts: gen.attempts,
+      ...(gen.deadLinks && gen.deadLinks.length ? { dead_links: gen.deadLinks } : {}),
+      ...(gen.incomplete ? { incomplete: true } : {}),
     },
   };
 
   let path = null;
-  if (store === "daily") path = saveTrip(trip);
-  else if (store === "line") path = saveLineTrip(trip);
+  if (store === "daily") path = io.saveTrip(trip);
+  else if (store === "line") path = io.saveLineTrip(trip);
   if (path) onProgress("saved", path);
 
   return { trip, path };

@@ -1,0 +1,71 @@
+// generateTrip の保存まわりのテスト。通信・LLM・保存はすべて差し替える。
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { generateTrip, INCOMPLETE_DIARY } from "../scripts/generate-trip.js";
+import { getLine } from "../lib/stations.js";
+
+const LINE = 32005; // 南海加太線 (9駅)
+
+// 差し替え一式。saved に保存された便が入る
+function fakes(gen) {
+  const saved = { daily: [], line: [] };
+  const deps = {
+    getOrBuildTrack: async (line, stations) => ({
+      track: stations.map((s) => [s.lat, s.lon]),
+      km: 12.1,
+      via: "test",
+      validation: { ok: true },
+    }),
+    collectSpots: async (line, stations) => ({ lineInfo: null, stationSpots: stations.map((s) => ({ name: s.name })) }),
+    generateDiary: async () => gen,
+    saveTrip: (t) => (saved.daily.push(t), "daily"),
+    saveLineTrip: (t) => (saved.line.push(t), "line"),
+  };
+  return { deps, saved };
+}
+
+const entry = (st) => ({ t: "10:00", st, type: "stop", text: "本文" });
+const N = getLine(LINE).stations.length;
+const complete = { diary: getLine(LINE).stations.map((_, i) => entry(i)), model: "fake", attempts: 1, deadLinks: [] };
+const incomplete = { diary: [entry(0), entry(1)], model: "fake", attempts: 3, deadLinks: [], incomplete: true };
+
+const run = (gen, opts) => {
+  const { deps, saved } = fakes(gen);
+  return { saved, result: generateTrip({ lineCd: LINE, date: "2026-12-17", weather: "晴れ", deps, ...opts }) };
+};
+
+test("未完走: 連載 (daily) では保存せず、終点まで書けなかったと分かるエラーになる", async () => {
+  const { saved, result } = run(incomplete, { store: "daily" });
+  await assert.rejects(result, (e) => e.code === INCOMPLETE_DIARY && /終点 加太 まで完走しませんでした/.test(e.message));
+  assert.deepEqual(saved, { daily: [], line: [] });
+});
+
+test("未完走: 1件も書けていなくても同じエラーになる", async () => {
+  const { saved, result } = run({ ...incomplete, diary: [] }, { store: "daily" });
+  await assert.rejects(result, { code: INCOMPLETE_DIARY });
+  assert.equal(saved.daily.length, 0);
+});
+
+test("未完走: 路線指定 (line) では保存し、meta.incomplete が付く", async () => {
+  const { saved, result } = run(incomplete, { store: "line" });
+  await result;
+  assert.equal(saved.line.length, 1);
+  assert.equal(saved.line[0].meta.incomplete, true);
+  assert.equal(saved.line[0].meta.attempts, 3);
+});
+
+test("完走: 保存され、incomplete と空の dead_links は付かない", async () => {
+  const { saved, result } = run(complete, { store: "daily" });
+  await result;
+  const { meta, stations } = saved.daily[0];
+  assert.equal(stations.length, N);
+  assert.equal(meta.attempts, 1);
+  assert.ok(!("incomplete" in meta));
+  assert.ok(!("dead_links" in meta));
+});
+
+test("差し替えた記事名があれば meta.dead_links に残る", async () => {
+  const { saved, result } = run({ ...complete, deadLinks: ["無い記事"] }, { store: "daily" });
+  await result;
+  assert.deepEqual(saved.daily[0].meta.dead_links, ["無い記事"]);
+});
